@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <title>Pemantau Kejadian Suara MQTT</title>
+
+  <!-- Library MQTT.js -->
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+
+  <!-- Konfigurasi MQTT -->
+  <script src="./secrets.js"></script>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      text-align: center;
+      margin: 20px;
+      background: #f5f7fa;
+      color: #222;
+    }
+
+    h1 {
+      font-size: 25px;
+    }
+
+    .panel {
+      max-width: 500px;
+      margin: 20px auto;
+      padding: 20px;
+      background: white;
+      border-radius: 12px;
+      box-shadow: 0 2px 8px #00000015;
+    }
+
+    #status {
+      color: #777;
+      font-weight: bold;
+    }
+
+    .besar {
+      font-size: 3rem;
+      font-weight: bold;
+      color: #1565c0;
+    }
+
+    button {
+      font-size: 1rem;
+      padding: 12px 16px;
+      margin: 6px;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      color: white;
+    }
+
+    button:disabled {
+      background: #aaa;
+      cursor: not-allowed;
+    }
+
+    .bintang {
+      background: #1976d2;
+    }
+
+    .hati {
+      background: #e53935;
+    }
+
+    .off {
+      background: #555;
+    }
+
+    #suara {
+      font-weight: bold;
+    }
+  </style>
+</head>
+
+<body>
+
+  <h1>Pemantau Kejadian Suara</h1>
+
+  <div class="panel">
+    <p id="status">Menghubungkan ke broker MQTT...</p>
+
+    <p>Jumlah kejadian suara</p>
+    <div class="besar" id="jumlah">0</div>
+
+    <p>Suara terakhir: <b id="suara">-</b></p>
+  </div>
+
+  <div class="panel">
+    <h3>Kendali LED Matrix ESP32</h3>
+
+    <button
+      class="bintang"
+      onclick="kirim('STAR')"
+      disabled
+    >
+      Tampilkan Bintang
+    </button>
+
+    <button
+      class="hati"
+      onclick="kirim('LOVE')"
+      disabled
+    >
+      Tampilkan Hati ❤️
+    </button>
+
+    <button
+      class="off"
+      onclick="kirim('OFF')"
+      disabled
+    >
+      Matikan
+    </button>
+
+    <p id="hasilPerintah">Belum ada perintah dikirim.</p>
+  </div>
+
+  <script>
+    // =========================
+    // TOPIC MQTT
+    // =========================
+
+    const TOPIC_SUARA =
+      "polibatam/if316/3312501031-3312501040/suara";
+
+    const TOPIC_LED =
+      "polibatam/if316/3312501031-3312501040/led";
+
+
+    // =========================
+    // ELEMEN HTML
+    // =========================
+
+    const statusEl = document.getElementById("status");
+    const hasilEl = document.getElementById("hasilPerintah");
+
+    const tombol = document.querySelectorAll("button");
+
+
+    // =========================
+    // VALIDASI KONFIGURASI
+    // =========================
+
+    if (!window.MQTT_CONFIG) {
+      statusEl.textContent = "File secrets.js tidak ditemukan!";
+      statusEl.style.color = "red";
+      throw new Error("Konfigurasi MQTT tidak tersedia.");
+    }
+
+
+    // =========================
+    // KONEKSI MQTT MOSQUITTO
+    // =========================
+
+    const client = mqtt.connect(
+      `ws://${MQTT_CONFIG.broker}:9001`,
+      {
+        clientId: "web_pemantau_" +
+          Math.random().toString(16).substring(2, 10),
+
+        username: MQTT_CONFIG.username,
+        password: MQTT_CONFIG.password,
+
+        clean: true,
+        connectTimeout: 10000,
+        reconnectPeriod: 3000
+      }
+    );
+
+
+    // =========================
+    // KETIKA BERHASIL TERHUBUNG
+    // =========================
+
+    client.on("connect", function () {
+
+      statusEl.textContent = "Tersambung ke broker Mosquitto";
+      statusEl.style.color = "green";
+
+      console.log("MQTT berhasil terhubung.");
+
+      // Subscribe topic suara
+      client.subscribe(TOPIC_SUARA, function (err) {
+
+        if (err) {
+          statusEl.textContent = "Gagal subscribe topic suara";
+          console.error("Subscribe gagal:", err);
+          return;
+        }
+
+        console.log("Subscribe berhasil:", TOPIC_SUARA);
+      });
+
+      // Aktifkan tombol
+      tombol.forEach(function (button) {
+        button.disabled = false;
+      });
+    });
+
+
+    // =========================
+    // MENERIMA PESAN MQTT
+    // =========================
+
+    client.on("message", function (topic, payload) {
+
+      const pesan = payload.toString();
+
+      console.log("Pesan diterima:", topic, pesan);
+
+      if (topic === TOPIC_SUARA) {
+
+        try {
+
+          const data = JSON.parse(pesan);
+
+          if (data.jumlah !== undefined) {
+            document.getElementById("jumlah").textContent =
+              data.jumlah;
+          }
+
+          document.getElementById("suara").textContent =
+            data.suara ? "Ada suara" : "Tidak ada suara";
+
+        } catch (error) {
+
+          console.error("Format pesan tidak valid:", error);
+
+        }
+      }
+    });
+
+
+    // =========================
+    // KETIKA MENYAMBUNGKAN ULANG
+    // =========================
+
+    client.on("reconnect", function () {
+
+      statusEl.textContent = "Menyambungkan kembali...";
+      statusEl.style.color = "orange";
+
+      tombol.forEach(function (button) {
+        button.disabled = true;
+      });
+    });
+
+
+    // =========================
+    // KETIKA OFFLINE
+    // =========================
+
+    client.on("offline", function () {
+
+      statusEl.textContent = "Broker MQTT offline";
+      statusEl.style.color = "red";
+
+      tombol.forEach(function (button) {
+        button.disabled = true;
+      });
+    });
+
+
+    // =========================
+    // PENANGANAN ERROR
+    // =========================
+
+    client.on("error", function (error) {
+
+      statusEl.textContent = "Koneksi MQTT bermasalah";
+      statusEl.style.color = "red";
+
+      console.error("MQTT error:", error);
+    });
+
+
+    // =========================
+    // MENGIRIM PERINTAH LED
+    // =========================
+
+    function kirim(perintah) {
+
+      if (!client.connected) {
+        alert("Web belum terhubung ke broker MQTT.");
+        return;
+      }
+
+      client.publish(
+        TOPIC_LED,
+        perintah,
+        {
+          qos: 0,
+          retain: false
+        },
+        function (err) {
+
+          if (err) {
+
+            hasilEl.textContent =
+              "Gagal mengirim perintah " + perintah;
+
+            console.error("Publish gagal:", err);
+
+          } else {
+
+            hasilEl.textContent =
+              "Perintah dikirim: " + perintah;
+
+            console.log("Perintah terkirim:", perintah);
+          }
+        }
+      );
+    }
+
+  </script>
+
+</body>
+</html>

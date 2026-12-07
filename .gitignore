@@ -1,0 +1,13 @@
+# Credentials
+include/secrets.h
+**/secrets.js
+
+# PlatformIO
+.pio/
+
+# Mosquitto password file
+passwd
+
+# System files
+.DS_Store
+Thumbs.db
